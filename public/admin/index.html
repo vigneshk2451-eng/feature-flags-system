@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Portal — Feature Flags</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: Arial, sans-serif; background: #f4f5f7; color: #333; }
+    .container { max-width: 900px; margin: 48px auto; padding: 0 16px; }
+    .card { background: #fff; border: 1px solid #ddd; border-radius: 6px; padding: 28px; margin-bottom: 24px; }
+    h1 { font-size: 22px; margin-bottom: 20px; }
+    h2 { font-size: 17px; margin-bottom: 16px; color: #444; }
+    label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+    input[type="text"], input[type="email"], input[type="password"], select {
+      width: 100%; padding: 9px 12px; border: 1px solid #ccc; border-radius: 4px;
+      font-size: 14px; margin-bottom: 14px; background: #fff;
+    }
+    input:focus, select:focus { outline: none; border-color: #2563eb; }
+    .btn { display: inline-block; padding: 9px 18px; border: none; border-radius: 4px;
+           cursor: pointer; font-size: 14px; font-weight: 600; }
+    .btn-primary { background: #2563eb; color: #fff; }
+    .btn-primary:hover { background: #1d4ed8; }
+    .btn-danger  { background: #dc2626; color: #fff; }
+    .btn-danger:hover { background: #b91c1c; }
+    .btn-success { background: #16a34a; color: #fff; }
+    .btn-success:hover { background: #15803d; }
+    .btn-sm { padding: 5px 12px; font-size: 12px; }
+    .row-between { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+    .tabs { display: flex; gap: 4px; margin-bottom: 20px; }
+    .tab { padding: 9px 20px; border: 1px solid #ccc; border-radius: 4px; cursor: pointer;
+           font-size: 14px; font-weight: 600; background: #f8f9fa; color: #555; }
+    .tab.active { background: #2563eb; color: #fff; border-color: #2563eb; }
+    .msg { font-size: 13px; padding: 8px 12px; border-radius: 4px; margin-bottom: 14px; }
+    .msg.ok  { background: #d1fae5; color: #065f46; }
+    .msg.err { background: #fee2e2; color: #991b1b; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    thead tr { background: #f8f9fa; }
+    th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid #eee; }
+    th { font-weight: 600; font-size: 12px; text-transform: uppercase; color: #666; }
+    .pill { display: inline-block; padding: 3px 10px; border-radius: 12px; font-size: 12px; font-weight: 600; }
+    .pill-on  { background: #d1fae5; color: #065f46; }
+    .pill-off { background: #fee2e2; color: #991b1b; }
+    .actions { display: flex; gap: 6px; }
+    .empty { color: #888; font-style: italic; padding: 14px 0; }
+    .info-bar { background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 4px;
+                padding: 10px 14px; font-size: 13px; color: #1e40af; margin-bottom: 20px; }
+  </style>
+</head>
+<body>
+<div class="container">
+
+  <!-- AUTH SECTION -->
+  <div id="authSection" class="card">
+    <h1>Admin Portal</h1>
+    <div class="tabs">
+      <div class="tab active" onclick="switchTab('login')">Login</div>
+      <div class="tab" onclick="switchTab('signup')">Sign Up</div>
+    </div>
+
+    <!-- LOGIN FORM -->
+    <div id="loginForm">
+      <div id="loginMsg" class="msg" style="display:none"></div>
+      <label>Email</label>
+      <input type="email" id="loginEmail" placeholder="admin@example.com">
+      <label>Password</label>
+      <input type="password" id="loginPassword" placeholder="Password">
+      <button class="btn btn-primary" onclick="doLogin()">Login</button>
+    </div>
+
+    <!-- SIGNUP FORM -->
+    <div id="signupForm" style="display:none">
+      <div id="signupMsg" class="msg" style="display:none"></div>
+      <label>Organization</label>
+      <select id="signupOrg">
+        <option value="">Loading organizations…</option>
+      </select>
+      <label>Email</label>
+      <input type="email" id="signupEmail" placeholder="admin@example.com">
+      <label>Password</label>
+      <input type="password" id="signupPassword" placeholder="Min 6 characters">
+      <button class="btn btn-primary" onclick="doSignup()">Create Account</button>
+    </div>
+  </div>
+
+  <!-- DASHBOARD -->
+  <div id="dashboard" style="display:none">
+    <div class="row-between">
+      <h1>Flag Management</h1>
+      <button class="btn btn-danger" onclick="doLogout()">Logout</button>
+    </div>
+
+    <div id="orgBar" class="info-bar"></div>
+
+    <div class="card">
+      <h2>Add Feature Flag</h2>
+      <div id="createMsg" class="msg" style="display:none"></div>
+      <label>Feature Key <span style="font-weight:400;color:#888">(lowercase, e.g. dark_mode)</span></label>
+      <input type="text" id="newKey" placeholder="new_feature_key">
+      <label style="display:flex;align-items:center;gap:8px;margin-bottom:14px;font-size:14px;cursor:pointer">
+        <input type="checkbox" id="newEnabled" style="width:auto;margin:0">
+        Enable immediately
+      </label>
+      <button class="btn btn-primary" onclick="createFlag()">Add Flag</button>
+    </div>
+
+    <div class="card">
+      <h2>Feature Flags</h2>
+      <div id="flagsWrap">Loading…</div>
+    </div>
+  </div>
+
+</div>
+<script>
+  let token  = localStorage.getItem('adm_token');
+  let orgId  = localStorage.getItem('adm_orgId');
+  let orgName = '';
+
+  if (token) showDashboard();
+  else loadOrgsForSignup();
+
+  // ── Tabs ──────────────────────────────────────────────────────────────────
+  function switchTab(tab) {
+    document.querySelectorAll('.tab').forEach((el, i) => {
+      el.classList.toggle('active', (i === 0) === (tab === 'login'));
+    });
+    document.getElementById('loginForm').style.display  = tab === 'login'  ? 'block' : 'none';
+    document.getElementById('signupForm').style.display = tab === 'signup' ? 'block' : 'none';
+    if (tab === 'signup') loadOrgsForSignup();
+  }
+
+  // ── Login ─────────────────────────────────────────────────────────────────
+  async function doLogin() {
+    const email    = document.getElementById('loginEmail').value.trim();
+    const password = document.getElementById('loginPassword').value;
+    const msgEl    = document.getElementById('loginMsg');
+
+    try {
+      const res  = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password })
+      });
+      const data = await res.json();
+
+      if (!res.ok) return showMsg(msgEl, data.error || 'Login failed', 'err');
+      if (data.role !== 'org_admin') return showMsg(msgEl, 'Access denied: not an org admin', 'err');
+
+      saveSession(data.token, data.orgId);
+      showDashboard();
+    } catch {
+      showMsg(msgEl, 'Network error', 'err');
+    }
+  }
+
+  // ── Signup ────────────────────────────────────────────────────────────────
+  async function doSignup() {
+    const selectedOrg = document.getElementById('signupOrg').value;
+    const email       = document.getElementById('signupEmail').value.trim();
+    const password    = document.getElementById('signupPassword').value;
+    const msgEl       = document.getElementById('signupMsg');
+
+    if (!selectedOrg) return showMsg(msgEl, 'Please select an organization', 'err');
+    if (!email)       return showMsg(msgEl, 'Email is required', 'err');
+    if (password.length < 6) return showMsg(msgEl, 'Password must be at least 6 characters', 'err');
+
+    try {
+      const res  = await fetch('/api/auth/signup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password, orgId: Number(selectedOrg) })
+      });
+      const data = await res.json();
+
+      if (!res.ok) return showMsg(msgEl, data.error || 'Signup failed', 'err');
+
+      saveSession(data.token, data.orgId);
+      showDashboard();
+    } catch {
+      showMsg(msgEl, 'Network error', 'err');
+    }
+  }
+
+  async function loadOrgsForSignup() {
+    const sel = document.getElementById('signupOrg');
+    try {
+      const res  = await fetch('/api/public/organizations');
+      const orgs = await res.json();
+      if (!orgs.length) {
+        sel.innerHTML = '<option value="">No organizations available — ask super admin</option>';
+        return;
+      }
+      sel.innerHTML = '<option value="">Select organization…</option>' +
+        orgs.map(o => `<option value="${o.id}">${esc(o.name)}</option>`).join('');
+    } catch {
+      sel.innerHTML = '<option value="">Failed to load</option>';
+    }
+  }
+
+  // ── Dashboard ─────────────────────────────────────────────────────────────
+  async function showDashboard() {
+    document.getElementById('authSection').style.display = 'none';
+    document.getElementById('dashboard').style.display  = 'block';
+
+    // Fetch org name
+    try {
+      const res  = await fetch('/api/public/organizations');
+      const orgs = await res.json();
+      const org  = orgs.find(o => o.id === Number(orgId));
+      orgName = org ? org.name : `Org #${orgId}`;
+    } catch {
+      orgName = `Org #${orgId}`;
+    }
+
+    document.getElementById('orgBar').textContent = `Managing flags for: ${orgName} (ID: ${orgId})`;
+    loadFlags();
+  }
+
+  function doLogout() {
+    localStorage.removeItem('adm_token');
+    localStorage.removeItem('adm_orgId');
+    token = null; orgId = null; orgName = '';
+    document.getElementById('dashboard').style.display  = 'none';
+    document.getElementById('authSection').style.display = 'block';
+  }
+
+  function saveSession(t, oid) {
+    token = t; orgId = oid;
+    localStorage.setItem('adm_token', t);
+    localStorage.setItem('adm_orgId', oid);
+  }
+
+  // ── Flags ─────────────────────────────────────────────────────────────────
+  async function createFlag() {
+    const featureKey = document.getElementById('newKey').value.trim().toLowerCase();
+    const enabled    = document.getElementById('newEnabled').checked;
+    const msgEl      = document.getElementById('createMsg');
+
+    if (!featureKey) return showMsg(msgEl, 'Feature key is required', 'err');
+
+    try {
+      const res  = await fetch('/api/flags', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ featureKey, enabled })
+      });
+      const data = await res.json();
+
+      if (!res.ok) return showMsg(msgEl, data.error || 'Failed to create flag', 'err');
+
+      showMsg(msgEl, `Flag "${esc(data.feature_key)}" created`, 'ok');
+      document.getElementById('newKey').value = '';
+      document.getElementById('newEnabled').checked = false;
+      loadFlags();
+    } catch {
+      showMsg(msgEl, 'Network error', 'err');
+    }
+  }
+
+  async function loadFlags() {
+    const wrap = document.getElementById('flagsWrap');
+    try {
+      const res   = await fetch('/api/flags', { headers: { Authorization: `Bearer ${token}` } });
+      if (res.status === 401) { doLogout(); return; }
+
+      const flags = await res.json();
+      if (!flags.length) {
+        wrap.innerHTML = '<p class="empty">No flags yet. Add one above.</p>';
+        return;
+      }
+
+      wrap.innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>Feature Key</th><th>Status</th><th>Updated</th><th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${flags.map(f => `
+              <tr id="row-${f.id}">
+                <td><code>${esc(f.feature_key)}</code></td>
+                <td>
+                  <span class="pill ${f.enabled ? 'pill-on' : 'pill-off'}">
+                    ${f.enabled ? 'Enabled' : 'Disabled'}
+                  </span>
+                </td>
+                <td>${new Date(f.updated_at).toLocaleString()}</td>
+                <td class="actions">
+                  <button class="btn btn-sm ${f.enabled ? 'btn-danger' : 'btn-success'}"
+                    onclick="toggleFlag(${f.id}, ${f.enabled})">
+                    ${f.enabled ? 'Disable' : 'Enable'}
+                  </button>
+                  <button class="btn btn-sm btn-danger" onclick="deleteFlag(${f.id})">Delete</button>
+                </td>
+              </tr>`).join('')}
+          </tbody>
+        </table>`;
+    } catch {
+      wrap.innerHTML = '<p class="msg err">Failed to load flags.</p>';
+    }
+  }
+
+  async function toggleFlag(id, currentlyEnabled) {
+    try {
+      const res = await fetch(`/api/flags/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ enabled: !currentlyEnabled })
+      });
+      if (!res.ok) { const d = await res.json(); alert(d.error || 'Error'); return; }
+      loadFlags();
+    } catch {
+      alert('Network error');
+    }
+  }
+
+  async function deleteFlag(id) {
+    if (!confirm('Delete this feature flag?')) return;
+    try {
+      const res = await fetch(`/api/flags/${id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!res.ok && res.status !== 204) { const d = await res.json(); alert(d.error || 'Error'); return; }
+      loadFlags();
+    } catch {
+      alert('Network error');
+    }
+  }
+
+  // ── Helpers ───────────────────────────────────────────────────────────────
+  function showMsg(el, text, type) {
+    el.innerHTML = text;
+    el.className = `msg ${type}`;
+    el.style.display = 'block';
+  }
+
+  function esc(s) {
+    return String(s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+</script>
+</body>
+</html>

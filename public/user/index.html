@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Feature Check</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: Arial, sans-serif; background: #f4f5f7; color: #333;
+           display: flex; justify-content: center; padding: 64px 16px; }
+    .card { background: #fff; border: 1px solid #ddd; border-radius: 6px;
+            padding: 36px 32px; width: 100%; max-width: 480px; }
+    h1 { font-size: 20px; margin-bottom: 6px; }
+    .subtitle { font-size: 13px; color: #666; margin-bottom: 24px; }
+    label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+    select, input[type="text"] {
+      width: 100%; padding: 9px 12px; border: 1px solid #ccc; border-radius: 4px;
+      font-size: 14px; margin-bottom: 16px; background: #fff;
+    }
+    select:focus, input:focus { outline: none; border-color: #2563eb; }
+    .btn { width: 100%; padding: 10px; border: none; border-radius: 4px;
+           cursor: pointer; font-size: 15px; font-weight: 600;
+           background: #2563eb; color: #fff; }
+    .btn:hover { background: #1d4ed8; }
+    .btn:disabled { background: #93c5fd; cursor: not-allowed; }
+    .result { margin-top: 20px; padding: 16px; border-radius: 6px; font-size: 15px; text-align: center; }
+    .result.enabled  { background: #d1fae5; border: 1px solid #6ee7b7; color: #065f46; }
+    .result.disabled { background: #fee2e2; border: 1px solid #fca5a5; color: #991b1b; }
+    .result.unknown  { background: #fef3c7; border: 1px solid #fcd34d; color: #92400e; }
+    .result.error    { background: #fee2e2; border: 1px solid #fca5a5; color: #991b1b; }
+    .result-icon { font-size: 28px; margin-bottom: 8px; }
+    .result-key  { font-weight: 700; font-size: 16px; margin-bottom: 4px; }
+    .result-msg  { font-size: 13px; }
+    .spinner { text-align: center; color: #888; margin-top: 20px; font-size: 14px; }
+  </style>
+</head>
+<body>
+<div class="card">
+  <h1>Feature Flag Checker</h1>
+  <p class="subtitle">Check whether a feature is enabled for your organization.</p>
+
+  <label>Organization</label>
+  <select id="orgSelect">
+    <option value="">Loading organizations…</option>
+  </select>
+
+  <label>Feature Key</label>
+  <input type="text" id="featureKey" placeholder="e.g. dark_mode" autocomplete="off">
+
+  <button class="btn" id="checkBtn" onclick="checkFlag()">Check Feature</button>
+
+  <div id="result" style="display:none"></div>
+</div>
+
+<script>
+  (async function loadOrgs() {
+    const sel = document.getElementById('orgSelect');
+    try {
+      const res  = await fetch('/api/public/organizations');
+      const orgs = await res.json();
+      if (!orgs.length) {
+        sel.innerHTML = '<option value="">No organizations available</option>';
+        return;
+      }
+      sel.innerHTML = '<option value="">Select your organization…</option>' +
+        orgs.map(o => `<option value="${o.id}">${esc(o.name)}</option>`).join('');
+    } catch {
+      sel.innerHTML = '<option value="">Failed to load — is the server running?</option>';
+    }
+  })();
+
+  async function checkFlag() {
+    const orgId      = document.getElementById('orgSelect').value;
+    const featureKey = document.getElementById('featureKey').value.trim();
+    const resultEl   = document.getElementById('result');
+    const btn        = document.getElementById('checkBtn');
+
+    if (!orgId)      return flash(resultEl, 'error', '⚠', 'Please select an organization', '');
+    if (!featureKey) return flash(resultEl, 'error', '⚠', 'Please enter a feature key', '');
+
+    btn.disabled = true;
+    btn.textContent = 'Checking…';
+
+    try {
+      const res  = await fetch('/api/public/check-flag', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orgId: Number(orgId), featureKey })
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        flash(resultEl, 'error', '⚠', data.error || 'Request failed', '');
+      } else if (!data.exists) {
+        flash(resultEl, 'unknown', '❓', esc(data.featureKey), esc(data.message));
+      } else if (data.enabled) {
+        flash(resultEl, 'enabled',  '✅', esc(data.featureKey), esc(data.message));
+      } else {
+        flash(resultEl, 'disabled', '🚫', esc(data.featureKey), esc(data.message));
+      }
+    } catch {
+      flash(resultEl, 'error', '⚠', 'Network error', 'Could not reach the server.');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Check Feature';
+    }
+  }
+
+  function flash(el, cls, icon, key, msg) {
+    el.className = `result ${cls}`;
+    el.style.display = 'block';
+    el.innerHTML = `
+      <div class="result-icon">${icon}</div>
+      <div class="result-key">${key}</div>
+      <div class="result-msg">${msg}</div>`;
+  }
+
+  function esc(s) {
+    return String(s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+</script>
+</body>
+</html>
